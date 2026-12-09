@@ -518,7 +518,7 @@
     const SNOW = {
       start: new Date('2026-12-01T00:00:00'),
       end:   new Date('2027-01-01T00:00:00'),
-      flakes: 140,   // how many flakes on screen
+      flakes: 80,    // how many flakes on screen
       maxFps: 30     // frame cap, easy on old Chromebooks
     };
 
@@ -537,6 +537,29 @@
       resize();
       window.addEventListener('resize', resize);
 
+      // Draw one six-armed snowflake once, then stamp copies of it.
+      // Much cheaper on old Chromebooks than drawing every flake's lines.
+      const SPRITE = 64;
+      const sprite = document.createElement('canvas');
+      sprite.width = sprite.height = SPRITE;
+      (function drawFlake(g) {
+        const R = SPRITE * 0.46;
+        g.translate(SPRITE / 2, SPRITE / 2);
+        g.strokeStyle = '#ffffff';
+        g.lineCap = 'round';
+        g.lineWidth = SPRITE * 0.07;
+        for (let i = 0; i < 6; i++) {
+          g.beginPath();
+          g.moveTo(0, 0); g.lineTo(0, -R);                       // arm
+          for (const [at, len] of [[0.45, 0.28], [0.72, 0.2]]) { // two pairs of side branches
+            g.moveTo(0, -R * at); g.lineTo(-R * len, -R * (at + len));
+            g.moveTo(0, -R * at); g.lineTo( R * len, -R * (at + len));
+          }
+          g.stroke();
+          g.rotate(Math.PI / 3);
+        }
+      })(sprite.getContext('2d'));
+
       // Three depth layers: far flakes are small, faint and slow;
       // near flakes are bigger, brighter and faster.
       function makeFlake(randomY) {
@@ -544,12 +567,14 @@
         return {
           x: Math.random(),
           y: randomY ? Math.random() : -0.05,
-          r: 1 + depth * 3.5,                       // radius in px (scaled by screen height below)
+          size: 4 + depth * 10,                     // width in px (scaled by screen height below)
           speed: 0.03 + depth * 0.07,               // screen heights per second
-          alpha: 0.35 + depth * 0.55,
+          alpha: 0.2 + depth * 0.4,  
           sway: 0.004 + Math.random() * 0.01,       // side-to-side drift amount
           swaySpeed: 0.5 + Math.random() * 1.2,
-          phase: Math.random() * Math.PI * 2
+          phase: Math.random() * Math.PI * 2,
+          rot: Math.random() * Math.PI * 2,
+          spin: (Math.random() - 0.5) * 1.2         // slow turn, radians per second
         };
       }
       const flakes = Array.from({ length: SNOW.flakes }, () => makeFlake(true));
@@ -564,18 +589,20 @@
         const dt = Math.min(0.1, (now - last) / 1000);
         last = now;
 
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, W, H);
         const scale = H / 700; // keep flake size consistent across screen sizes
-        ctx.fillStyle = '#ffffff';
         for (const f of flakes) {
           f.y += f.speed * dt;
           f.phase += f.swaySpeed * dt;
+          f.rot += f.spin * dt;
           if (f.y > 1.05) Object.assign(f, makeFlake(false));
           const x = (f.x + Math.sin(f.phase) * f.sway) * W;
+          const s = f.size * scale;
           ctx.globalAlpha = f.alpha;
-          ctx.beginPath();
-          ctx.arc(x, f.y * H, f.r * scale, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.setTransform(1, 0, 0, 1, x, f.y * H);
+          ctx.rotate(f.rot);
+          ctx.drawImage(sprite, -s / 2, -s / 2, s, s);
         }
       }
       requestAnimationFrame(frame);
