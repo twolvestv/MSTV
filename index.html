@@ -97,6 +97,18 @@
   #slide-welcome.glow-on #welcome-glow { display: block; }
   #slide-welcome.glow-on img { visibility: hidden; }
 
+  /* Seasonal falling snow over the welcome image (see WELCOME SNOW in
+     the script). Only shown between SNOW.start and SNOW.end. */
+  #welcome-snow {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 2;
+  }
+
  /* ---- Bottom scrolling ticker ---- */
   .ticker-bar {
     position: absolute;
@@ -175,6 +187,7 @@
       
       <img src="Welcome_MS.png" alt="Southwest Valley Wolves Logo" onerror="this.dataset.broken='true';">
       <canvas id="welcome-glow"></canvas>
+      <canvas id="welcome-snow"></canvas>
     </div>
 
     <div class="slide" id="slide-announcements">
@@ -494,6 +507,78 @@
       };
       if (img.complete && img.naturalWidth) go();
       else img.addEventListener('load', go, { once: true });
+    })();
+
+    // =========================================================
+    // WELCOME SNOW: gentle falling snow over the welcome slide during
+    // the winter months. Turns itself on and off by date (the page
+    // auto-reloads hourly), so nothing needs editing each season --
+    // just bump the years when it's time.
+    // =========================================================
+    const SNOW = {
+      start: new Date('2026-12-01T00:00:00'),
+      end:   new Date('2027-01-01T00:00:00'),
+      flakes: 140,   // how many flakes on screen
+      maxFps: 30     // frame cap, easy on old Chromebooks
+    };
+
+    (function startWelcomeSnow() {
+      const canvas = document.getElementById('welcome-snow');
+      const today = new Date();
+      if (today < SNOW.start || today >= SNOW.end) { canvas.remove(); return; }
+
+      const slide = document.getElementById('slide-welcome');
+      const ctx = canvas.getContext('2d');
+      let W = 0, H = 0;
+      function resize() {
+        W = canvas.width = slide.clientWidth;
+        H = canvas.height = slide.clientHeight;
+      }
+      resize();
+      window.addEventListener('resize', resize);
+
+      // Three depth layers: far flakes are small, faint and slow;
+      // near flakes are bigger, brighter and faster.
+      function makeFlake(randomY) {
+        const depth = Math.random();
+        return {
+          x: Math.random(),
+          y: randomY ? Math.random() : -0.05,
+          r: 1 + depth * 3.5,                       // radius in px (scaled by screen height below)
+          speed: 0.03 + depth * 0.07,               // screen heights per second
+          alpha: 0.35 + depth * 0.55,
+          sway: 0.004 + Math.random() * 0.01,       // side-to-side drift amount
+          swaySpeed: 0.5 + Math.random() * 1.2,
+          phase: Math.random() * Math.PI * 2
+        };
+      }
+      const flakes = Array.from({ length: SNOW.flakes }, () => makeFlake(true));
+
+      const FRAME_MS = 1000 / SNOW.maxFps;
+      let last = performance.now(), lastDraw = 0;
+      function frame(now) {
+        requestAnimationFrame(frame);
+        if (!slide.classList.contains('active')) { last = now; return; } // idle while other slides show
+        if (now - lastDraw < FRAME_MS - 2) return;
+        lastDraw = now;
+        const dt = Math.min(0.1, (now - last) / 1000);
+        last = now;
+
+        ctx.clearRect(0, 0, W, H);
+        const scale = H / 700; // keep flake size consistent across screen sizes
+        ctx.fillStyle = '#ffffff';
+        for (const f of flakes) {
+          f.y += f.speed * dt;
+          f.phase += f.swaySpeed * dt;
+          if (f.y > 1.05) Object.assign(f, makeFlake(false));
+          const x = (f.x + Math.sin(f.phase) * f.sway) * W;
+          ctx.globalAlpha = f.alpha;
+          ctx.beginPath();
+          ctx.arc(x, f.y * H, f.r * scale, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      requestAnimationFrame(frame);
     })();
 
     // =========================================================
